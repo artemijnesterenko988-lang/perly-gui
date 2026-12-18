@@ -1,0 +1,32 @@
+plugins {
+    id 'fabric-loom' version '1.9.2'
+}
+
+group = 'cc.perly'
+version = '1.0.1'
+
+dependencies {
+    minecraft 'com.mojang:minecraft:1.21.4'
+    mappings 'net.fabricmc:intermediary:1.21.4:v2'
+    modImplementation 'net.fabricmc:fabric-loader:0.16.9'
+    modImplementation 'net.fabricmc.fabric-api:fabric-api:0.119.3+1.21.4'
+
+    include(implementation('org.lwjgl:lwjgl-nanovg:3.3.3'))
+    include(implementation('org.lwjgl:lwjgl-nanovg:3.3.3:natives-linux'))
+    include(implementation('org.lwjgl:lwjgl-nanovg:3.3.3:natives-linux-arm64'))
+    include(implementation('org.lwjgl:lwjgl-nanovg:3.3.3:natives-macos'))
+    include(implementation('org.lwjgl:lwjgl-nanovg:3.3.3:natives-macos-arm64'))
+    include(implementation('org.lwjgl:lwjgl-nanovg:3.3.3:natives-windows'))
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.encoding = 'UTF-8'
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') {
+        expand 'version': project.version
+    }
+}
