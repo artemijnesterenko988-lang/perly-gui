@@ -45,10 +45,12 @@ tasks.register('generatePerlyAssets') {
         def fontFile = candidates.collect { file(it) }.find { it.exists() }
         if (fontFile == null) throw new GradleException('No fallback TTF font found on build runner')
         ['Inter-Regular.ttf', 'Inter-Medium.ttf', 'Inter-SemiBold.ttf', 'perly-icons.ttf'].each { name ->
-            copy { from fontFile; into fonts; rename { name } }
+            def target = new File(fonts, name)
+            if (!target.exists()) copy { from fontFile; into fonts; rename { name } }
         }
 
-        new File(fonts, 'icons.properties').text = '''home=2302
+        def iconMap = new File(fonts, 'icons.properties')
+        if (!iconMap.exists()) iconMap.text = '''home=2302
 play=25B6
 shirt=2665
 chart=25A5
@@ -72,16 +74,19 @@ sliders=2637
 visuals=25C9
 exit=21AA
 '''
-        def img = new java.awt.image.BufferedImage(156, 128, java.awt.image.BufferedImage.TYPE_INT_ARGB)
-        def g = img.createGraphics()
-        g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
-        g.setColor(new java.awt.Color(226, 242, 255, 255))
-        g.fillRoundRect(8, 8, 112, 112, 34, 34)
-        g.setColor(new java.awt.Color(26, 43, 66, 255))
-        g.setFont(new java.awt.Font('SansSerif', java.awt.Font.BOLD, 86))
-        g.drawString('P', 31, 98)
-        g.dispose()
-        javax.imageio.ImageIO.write(img, 'png', new File(textures, 'logo.png'))
+        def logoFile = new File(textures, 'logo.png')
+        if (!logoFile.exists()) {
+            def img = new java.awt.image.BufferedImage(156, 128, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+            def g = img.createGraphics()
+            g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+            g.setColor(new java.awt.Color(226, 242, 255, 255))
+            g.fillRoundRect(8, 8, 112, 112, 34, 34)
+            g.setColor(new java.awt.Color(26, 43, 66, 255))
+            g.setFont(new java.awt.Font('SansSerif', java.awt.Font.BOLD, 86))
+            g.drawString('P', 31, 98)
+            g.dispose()
+            javax.imageio.ImageIO.write(img, 'png', logoFile)
+        }
     }
 }
 processResources.dependsOn tasks.named('generatePerlyAssets')
