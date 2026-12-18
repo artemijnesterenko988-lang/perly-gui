@@ -70,18 +70,44 @@ jobs:
       - name: Build mod
         run: gradle --no-daemon clean build --stacktrace
 
-      - name: Replace glibc NanoVG with Android bionic ARM64 build
+      - name: Set up Java 8 for Android native build
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "8"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Build Android bionic NanoVG native (16 KB pages)
+        run: bash scripts/build_android_nanovg.sh
+
+      - name: Package Android bionic ARM64 NanoVG native
         shell: bash
         run: |
           set -euo pipefail
-          NATIVE_URL="https://raw.githubusercontent.com/PojavLauncherTeam/PojavLauncher/b12ad048157b3aa255d078c235dd4571e1900309/app_pojavlauncher/src/main/jniLibs/arm64-v8a/liblwjgl_nanovg.so"
-          curl -fL "$NATIVE_URL" -o /tmp/liblwjgl_nanovg_android.so
-          test "$(git hash-object /tmp/liblwjgl_nanovg_android.so)" = "e882a7ecc4915288bb2067f2daf06bd11c33b288"
-          readelf -h /tmp/liblwjgl_nanovg_android.so | grep -q 'AArch64'
-          if readelf -d /tmp/liblwjgl_nanovg_android.so | grep -Eq 'libc\.so\.6|ld-linux-aarch64|libpthread\.so'; then
-            echo "Downloaded NanoVG native is glibc-linked, not Android/bionic"
+          NATIVE="$GITHUB_WORKSPACE/android-nanovg-arm64.so"
+          test -s "$NATIVE"
+          readelf -h "$NATIVE" | grep -q 'AArch64'
+          if readelf -d "$NATIVE" | grep -Eq 'libc\.so\.6|ld-linux-aarch64|libpthread\.so'; then
+            echo "Android NanoVG native unexpectedly links against glibc"
             exit 1
           fi
+          python3 - "$NATIVE" <<'PY'
+          import struct
+          import sys
+          from pathlib import Path
+          b = Path(sys.argv[1]).read_bytes()
+          phoff = struct.unpack_from("<Q", b, 32)[0]
+          phentsize, phnum = struct.unpack_from("<HH", b, 54)
+          alignments = []
+          for i in range(phnum):
+              off = phoff + i * phentsize
+              if struct.unpack_from("<I", b, off)[0] == 1:
+                  alignments.append(struct.unpack_from("<Q", b, off + 48)[0])
+          if not alignments or min(alignments) < 16384:
+              raise SystemExit(f"Android ELF is not 16 KB page aligned: {alignments}")
+          PY
 
           JAR="$(realpath "$(find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*sources*' | head -n1)")"
           WORK="$(mktemp -d)"
@@ -89,20 +115,11 @@ jobs:
           mkdir -p "$WORK/outer" "$WORK/native"
           unzip -oq "$JAR" "$NESTED" -d "$WORK/outer"
           unzip -oq "$WORK/outer/$NESTED" -d "$WORK/native"
-          install -D /tmp/liblwjgl_nanovg_android.so "$WORK/native/linux/arm64/org/lwjgl/nanovg/liblwjgl_nanovg.so"
+          install -D "$NATIVE" "$WORK/native/linux/arm64/org/lwjgl/nanovg/liblwjgl_nanovg.so"
           (cd "$WORK/native" && zip -q -r "$WORK/android-natives.jar" .)
           install -m 644 "$WORK/android-natives.jar" "$WORK/outer/$NESTED"
           (cd "$WORK/outer" && zip -q -u "$JAR" "$NESTED")
-
-          mkdir -p "$WORK/check"
-          unzip -oq "$JAR" "$NESTED" -d "$WORK/check"
-          unzip -oq "$WORK/check/$NESTED" -d "$WORK/check/native"
-          readelf -h "$WORK/check/native/linux/arm64/org/lwjgl/nanovg/liblwjgl_nanovg.so" | grep -q 'AArch64'
-          if readelf -d "$WORK/check/native/linux/arm64/org/lwjgl/nanovg/liblwjgl_nanovg.so" | grep -Eq 'libc\.so\.6|ld-linux-aarch64|libpthread\.so'; then
-            echo "Android NanoVG replacement did not survive packaging"
-            exit 1
-          fi
-          echo "Verified Android bionic ARM64 NanoVG native in $JAR"
+          echo "Packaged 16 KB page-aligned Android bionic NanoVG native."
 
       - name: Verify output JAR
         shell: bash
