@@ -70,14 +70,17 @@ jobs:
       - name: Build mod
         run: gradle --no-daemon clean build --stacktrace
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK
+        run: sdkmanager --install "ndk;27.2.12479018"
+
       - name: Set up Java 8 for Android native build
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "8"
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
 
       - name: Build Android bionic NanoVG native (16 KB pages)
         run: bash scripts/build_android_nanovg.sh
