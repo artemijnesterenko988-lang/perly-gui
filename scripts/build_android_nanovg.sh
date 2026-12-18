@@ -9,8 +9,6 @@ WORK_DIR="${RUNNER_TEMP:-/tmp}/perly-lwjgl-android"
 sudo apt-get update
 sudo apt-get install -y ant wget unzip make autoconf libtool
 
-sdkmanager --install "ndk;${NDK_VERSION}"
-
 rm -rf "$WORK_DIR"
 git clone --depth 1 --branch "$LWJGL_REF" "$LWJGL_REPO" "$WORK_DIR"
 cd "$WORK_DIR"
