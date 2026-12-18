@@ -2,6 +2,7 @@
 set -euo pipefail
 
 LWJGL_REF="wip/rebase_3.3.3"
+LWJGL_COMMIT="39272d4d0ca119379024e3ca7207699fd3fce237"
 LWJGL_REPO="https://github.com/PojavLauncherTeam/lwjgl3.git"
 NDK_VERSION="27.2.12479018"
 WORK_DIR="${RUNNER_TEMP:-/tmp}/perly-lwjgl-android"
@@ -11,6 +12,7 @@ sudo apt-get install -y ant wget unzip make autoconf libtool
 
 rm -rf "$WORK_DIR"
 git clone --depth 1 --branch "$LWJGL_REF" "$LWJGL_REPO" "$WORK_DIR"
+test "$(git -C "$WORK_DIR" rev-parse HEAD)" = "$LWJGL_COMMIT"
 cd "$WORK_DIR"
 
 # Align every generated ELF load segment for Android devices using 16 KB pages.
