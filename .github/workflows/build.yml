@@ -70,6 +70,40 @@ jobs:
       - name: Build mod
         run: gradle --no-daemon clean build --stacktrace
 
+      - name: Replace glibc NanoVG with Android bionic ARM64 build
+        shell: bash
+        run: |
+          set -euo pipefail
+          NATIVE_URL="https://raw.githubusercontent.com/PojavLauncherTeam/PojavLauncher/b12ad048157b3aa255d078c235dd4571e1900309/app_pojavlauncher/src/main/jniLibs/arm64-v8a/liblwjgl_nanovg.so"
+          curl -fL "$NATIVE_URL" -o /tmp/liblwjgl_nanovg_android.so
+          test "$(git hash-object /tmp/liblwjgl_nanovg_android.so)" = "e882a7ecc4915288bb2067f2daf06bd11c33b288"
+          readelf -h /tmp/liblwjgl_nanovg_android.so | grep -q 'AArch64'
+          if readelf -d /tmp/liblwjgl_nanovg_android.so | grep -Eq 'libc\.so\.6|ld-linux-aarch64|libpthread\.so'; then
+            echo "Downloaded NanoVG native is glibc-linked, not Android/bionic"
+            exit 1
+          fi
+
+          JAR="$(find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*sources*' | head -n1)"
+          WORK="$(mktemp -d)"
+          NESTED="META-INF/jars/lwjgl-nanovg-3.3.3-natives-linux-arm64.jar"
+          mkdir -p "$WORK/outer" "$WORK/native"
+          unzip -oq "$JAR" "$NESTED" -d "$WORK/outer"
+          unzip -oq "$WORK/outer/$NESTED" -d "$WORK/native"
+          install -D /tmp/liblwjgl_nanovg_android.so "$WORK/native/linux/arm64/org/lwjgl/nanovg/liblwjgl_nanovg.so"
+          (cd "$WORK/native" && zip -q -r "$WORK/android-natives.jar" .)
+          install -m 644 "$WORK/android-natives.jar" "$WORK/outer/$NESTED"
+          (cd "$WORK/outer" && zip -q -u "$JAR" "$NESTED")
+
+          mkdir -p "$WORK/check"
+          unzip -oq "$JAR" "$NESTED" -d "$WORK/check"
+          unzip -oq "$WORK/check/$NESTED" -d "$WORK/check/native"
+          readelf -h "$WORK/check/native/linux/arm64/org/lwjgl/nanovg/liblwjgl_nanovg.so" | grep -q 'AArch64'
+          if readelf -d "$WORK/check/native/linux/arm64/org/lwjgl/nanovg/liblwjgl_nanovg.so" | grep -Eq 'libc\.so\.6|ld-linux-aarch64|libpthread\.so'; then
+            echo "Android NanoVG replacement did not survive packaging"
+            exit 1
+          fi
+          echo "Verified Android bionic ARM64 NanoVG native in $JAR"
+
       - name: Verify output JAR
         shell: bash
         run: |
@@ -80,6 +114,10 @@ jobs:
           unzip -p "$JAR" fabric.mod.json | grep -q '"version": "1.0.1"'
           unzip -l "$JAR" | grep -q 'assets/perly/fonts/Inter-Regular.ttf'
           unzip -l "$JAR" | grep -q 'natives-linux-arm64'
+          unzip -p "$JAR" META-INF/jars/lwjgl-nanovg-3.3.3-natives-linux-arm64.jar > /tmp/verify-android-natives.jar
+          unzip -p /tmp/verify-android-natives.jar linux/arm64/org/lwjgl/nanovg/liblwjgl_nanovg.so > /tmp/verify-android-nanovg.so
+          readelf -h /tmp/verify-android-nanovg.so | grep -q 'AArch64'
+          ! readelf -d /tmp/verify-android-nanovg.so | grep -Eq 'libc\.so\.6|ld-linux-aarch64|libpthread\.so'
           echo "Built: $JAR"
 
       - name: Upload JAR
