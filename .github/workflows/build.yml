@@ -70,11 +70,17 @@ jobs:
       - name: Build mod
         run: gradle --no-daemon clean build --stacktrace
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android NDK
-        run: sdkmanager --install "ndk;27.2.12479018"
+      - name: Set up Android SDK and install NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="/usr/local/lib/android/sdk"
+          SDKMANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager | sort | tail -n1)"
+          test -x "$SDKMANAGER"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          "$SDKMANAGER" --install "ndk;27.2.12479018"
 
       - name: Set up Java 8 for Android native build
         uses: actions/setup-java@v4
