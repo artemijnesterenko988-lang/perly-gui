@@ -25,33 +25,17 @@ replacement = needle + '\n                <arg line="-Wl,-z,max-page-size=16384"
 if s.count(needle) != 1:
     raise SystemExit("Unable to locate the LWJGL Android linker flags")
 p.write_text(s.replace(needle, replacement, 1), encoding="utf-8")
-
-p = Path("ci_build_android.bash")
-s = p.read_text(encoding="utf-8")
-s = s.replace('wget -nc $POJAV_NATIVES/libopenal.so -P $LWJGL_NATIVE/openal\n', '')
-s = s.replace('wget -nc "https://github.com/PojavLauncherTeam/shaderc/releases/download/v2024.2-pojav/libshaderc-$NDK_ABI.zip"\nunzip -o libshaderc-$NDK_ABI.zip -d $LWJGL_NATIVE/shaderc\n', '')
-needle = '  -Dbinding.assimp=false \\\n'
-extra = (
-    '  -Dbinding.assimp=false \\\n'
-    '  -Dbinding.freetype=false \\\n'
-    '  -Dbinding.openal=false \\\n'
-    '  -Dbinding.shaderc=false \\\n'
-)
-if s.count(needle) != 1:
-    raise SystemExit("Unable to locate LWJGL binding switches")
-s = s.replace(needle, extra, 1)
-p.write_text(s, encoding="utf-8")
 PY
 
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/${NDK_VERSION}"
 export JAVA8_HOME="$JAVA_HOME"
 export LWJGL_BUILD_ARCH=arm64
-export SKIP_FREETYPE=1
 bash ci_build_android.bash
 
 NATIVE="$WORK_DIR/bin/libs/native/linux/arm64/org/lwjgl/nanovg/liblwjgl_nanovg.so"
 test -s "$NATIVE"
 readelf -h "$NATIVE" | grep -q 'AArch64'
+readelf -Ws "$NATIVE" | grep -q 'Java_org_lwjgl_nanovg_NanoVGGL3_nnvgCreate'
 if readelf -d "$NATIVE" | grep -Eq 'libc\.so\.6|ld-linux-aarch64|libpthread\.so'; then
   echo "Android NanoVG build unexpectedly links against glibc"
   exit 1
