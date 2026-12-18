@@ -41,8 +41,8 @@ old2 = re.compile(
 )
 new2 = """        if (blurTex != backdropTex || fbW != backdropW || fbH != backdropH) {
             if (backdrop != -1) nvgDeleteImage(ctx, backdrop);
+            backdrop = -1; // Never sample the active framebuffer: mobile GL forbids feedback loops.
             backdropW = fbW; backdropH = fbH; backdropTex = blurTex;
-            backdrop = nvglCreateImageFromHandle(ctx, blurTex, backdropW, backdropH, NVG_IMAGE_NODELETE | NVG_IMAGE_FLIPY);
         }"""
 s, count = old2.subn(new2, s, count=1)
 if count != 1:
