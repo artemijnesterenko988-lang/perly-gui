@@ -28,25 +28,36 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Extract original Java sources
+      - name: Extract full source project
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p src/main/java
-          SOURCE_JAR="$(unzip -Z1 perly-gui-fixed.zip | grep -E 'sources\.jar$' | head -n1)"
-          if [ -z "$SOURCE_JAR" ]; then
-            echo "No sources.jar found inside perly-gui-fixed.zip"
+          mkdir -p source
+          unzip -oq perly-gui-fixed.zip -d source
+          PROJECT_DIR="$(find source -type f \( -name build.gradle -o -name build.gradle.kts \) -print -quit | xargs -r dirname)"
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "No Gradle project found inside perly-gui-fixed.zip"
+            find source -maxdepth 5 -type f | head -100
             exit 1
           fi
-          unzip -p perly-gui-fixed.zip "$SOURCE_JAR" > build-sources.jar
-          unzip -oq build-sources.jar -d src/main/java
+          echo "Found source project: $PROJECT_DIR"
+          if [ -d "$PROJECT_DIR/src/main/java" ]; then
+            cp -a "$PROJECT_DIR/src/main/java/." src/main/java/
+          else
+            echo "Project has no src/main/java directory"
+            exit 1
+          fi
+          if [ -d "$PROJECT_DIR/src/main/resources" ]; then
+            cp -a "$PROJECT_DIR/src/main/resources/." src/main/resources/
+          fi
           python3 scripts/patch_sources.py
-          echo "Java sources extracted and patched."
+          echo "Full source project extracted and patched."
 
       - name: Verify source patch
         run: |
           grep -q 'instanceof class_442' src/main/java/cc/perly/gui/PerlyGuiClient.java
           grep -q 'Mobile-safe glass backdrop' src/main/java/cc/perly/gui/render/Nvg.java
+          test -f src/main/resources/fabric.mod.json
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
