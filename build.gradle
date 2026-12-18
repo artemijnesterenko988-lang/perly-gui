@@ -5,6 +5,11 @@ plugins {
 group = 'cc.perly'
 version = '1.0.1'
 
+repositories {
+    maven { url = 'https://maven.fabricmc.net/' }
+    mavenCentral()
+}
+
 dependencies {
     minecraft 'com.mojang:minecraft:1.21.4'
     mappings 'net.fabricmc:intermediary:1.21.4:v2'
