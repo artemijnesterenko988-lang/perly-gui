@@ -1,0 +1,63 @@
+name: Build Perly GUI
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "perly-gui-fixed.zip"
+      - ".github/workflows/build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Extract mod source
+        shell: bash
+        run: |
+          mkdir -p source
+          unzip -q perly-gui-fixed.zip -d source
+          BUILD_FILE="$(find source -type f \\( -name build.gradle -o -name build.gradle.kts \\) -print -quit)"
+          if [ -z "$BUILD_FILE" ]; then
+            echo "Could not find build.gradle or build.gradle.kts in the ZIP archive."
+            find source -maxdepth 4 -type f | head -100
+            exit 1
+          fi
+          echo "PROJECT_DIR=$(dirname "$BUILD_FILE")" >> "$GITHUB_ENV"
+          echo "Found Gradle project at: $(dirname "$BUILD_FILE")"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Build mod
+        shell: bash
+        run: |
+          cd "$PROJECT_DIR"
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew --no-daemon clean build
+          else
+            gradle --no-daemon clean build
+          fi
+
+      - name: Upload JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: perly-gui-jar
+          path: |
+            ${{ env.PROJECT_DIR }}/build/libs/*.jar
+          if-no-files-found: error
+          retention-days: 14
