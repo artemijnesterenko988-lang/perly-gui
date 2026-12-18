@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 import shutil
 
 root = Path("src/main/java")
@@ -6,6 +7,32 @@ patches = Path("patches")
 client = root / "cc/perly/gui/PerlyGuiClient.java"
 client.parent.mkdir(parents=True, exist_ok=True)
 shutil.copyfile(patches / "PerlyGuiClient.java", client)
+
+# Ensure the rebuilt mod metadata matches the supported game version.
+metadata_path = Path("src/main/resources/fabric.mod.json")
+metadata_path.parent.mkdir(parents=True, exist_ok=True)
+if metadata_path.exists():
+    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+else:
+    metadata = {
+        "schemaVersion": 1,
+        "id": "perly-gui",
+        "name": "Perly GUI",
+        "environment": "client",
+        "entrypoints": {"client": ["cc.perly.gui.PerlyGuiClient"]},
+        "depends": {"fabricloader": ">=0.16.9", "fabric-api": "*", "minecraft": "~1.21.4", "java": ">=21"}
+    }
+metadata["version"] = "1.0.1"
+metadata["id"] = "perly-gui"
+metadata["environment"] = "client"
+metadata.setdefault("entrypoints", {})["client"] = ["cc.perly.gui.PerlyGuiClient"]
+metadata.setdefault("depends", {}).update({
+    "fabricloader": ">=0.16.9",
+    "fabric-api": "*",
+    "minecraft": "~1.21.4",
+    "java": ">=21"
+})
+metadata_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
 
 # On mobile GPUs, the custom dual-Kawase blur shaders are not consistently
 # supported. Sample the already-rendered game framebuffer instead.
@@ -34,8 +61,10 @@ nvg.write_text(s, encoding="utf-8")
 # A NanoVG/native failure must never crash the client while joining a world.
 hud = root / "cc/perly/gui/screen/PerlyHud.java"
 s = hud.read_text(encoding="utf-8")
-s = s.replace("    private static Chip fps, ping, server;", "    private static Chip fps, ping, server;\n    private static boolean disabled;")
-s = s.replace("""        class_310 mc = class_310.method_1551();
+if "private static boolean disabled;" not in s:
+    s = s.replace("    private static Chip fps, ping, server;", "    private static Chip fps, ping, server;\n    private static boolean disabled;")
+if "if (disabled) return;" not in s:
+    s = s.replace("""        class_310 mc = class_310.method_1551();
         if (mc.field_1690.field_1842""", """        if (disabled) return;
         class_310 mc = class_310.method_1551();
         if (mc.field_1690.field_1842""", 1)
@@ -49,17 +78,20 @@ new = """        try {
             return;
         }
         try {"""
-if old not in s:
+if old in s:
+    s = s.replace(old, new, 1)
+elif "HUD renderer disabled after initialization failure" not in s:
     raise SystemExit("Could not locate PerlyHud render begin block")
-s = s.replace(old, new, 1)
 hud.write_text(s, encoding="utf-8")
 
 # If NanoVG cannot initialize on a device, fall back to vanilla title screen
 # instead of crashing the client.
 screen = root / "cc/perly/gui/screen/PerlyScreen.java"
 s = screen.read_text(encoding="utf-8")
-s = s.replace("import cc.perly.gui.anim.Anim;", "import cc.perly.gui.PerlyGuiClient;\nimport cc.perly.gui.anim.Anim;")
-s = s.replace("import net.minecraft.class_437;", "import net.minecraft.class_437;\nimport net.minecraft.class_442;")
+if "import cc.perly.gui.PerlyGuiClient;" not in s:
+    s = s.replace("import cc.perly.gui.anim.Anim;", "import cc.perly.gui.PerlyGuiClient;\nimport cc.perly.gui.anim.Anim;")
+if "import net.minecraft.class_442;" not in s:
+    s = s.replace("import net.minecraft.class_437;", "import net.minecraft.class_437;\nimport net.minecraft.class_442;")
 old = """        Nvg.begin(fw, fh, Nvg.autoScale(fw, fh), mc.method_1522().method_30277(), 1, true);
         try {"""
 new = """        try {
@@ -71,7 +103,8 @@ new = """        try {
             return;
         }
         try {"""
-if old not in s:
+if old in s:
+    s = s.replace(old, new, 1)
+elif "Custom screens disabled; returning to vanilla menu" not in s:
     raise SystemExit("Could not locate PerlyScreen render begin block")
-s = s.replace(old, new, 1)
 screen.write_text(s, encoding="utf-8")
