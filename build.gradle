@@ -1,0 +1,99 @@
+plugins {
+    id 'fabric-loom' version '1.9.2'
+}
+
+group = 'cc.perly'
+version = '1.0.1'
+
+repositories {
+    maven { url = 'https://maven.fabricmc.net/' }
+    mavenCentral()
+}
+
+dependencies {
+    minecraft 'com.mojang:minecraft:1.21.4'
+    mappings 'net.fabricmc:yarn:1.21.4+build.8:v2'
+    modImplementation 'net.fabricmc:fabric-loader:0.16.9'
+    modImplementation 'net.fabricmc.fabric-api:fabric-api:0.119.3+1.21.4'
+
+    include(implementation('org.lwjgl:lwjgl-nanovg:3.3.3'))
+    include(implementation('org.lwjgl:lwjgl-nanovg:3.3.3:natives-linux'))
+    include(implementation('org.lwjgl:lwjgl-nanovg:3.3.3:natives-linux-arm64'))
+    include(implementation('org.lwjgl:lwjgl-nanovg:3.3.3:natives-macos'))
+    include(implementation('org.lwjgl:lwjgl-nanovg:3.3.3:natives-macos-arm64'))
+    include(implementation('org.lwjgl:lwjgl-nanovg:3.3.3:natives-windows'))
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.encoding = 'UTF-8'
+}
+
+tasks.register('generatePerlyAssets') {
+    outputs.dir(layout.projectDirectory.dir('src/main/resources/assets/perly'))
+    doLast {
+        def base = file('src/main/resources/assets/perly')
+        def fonts = new File(base, 'fonts')
+        def textures = new File(base, 'textures')
+        fonts.mkdirs()
+        textures.mkdirs()
+
+        def candidates = [
+            '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+            '/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf'
+        ]
+        def fontFile = candidates.collect { file(it) }.find { it.exists() }
+        if (fontFile == null) throw new GradleException('No fallback TTF font found on build runner')
+        ['Inter-Regular.ttf', 'Inter-Medium.ttf', 'Inter-SemiBold.ttf', 'perly-icons.ttf'].each { name ->
+            def target = new File(fonts, name)
+            if (!target.exists()) copy { from fontFile; into fonts; rename { name } }
+        }
+
+        def iconMap = new File(fonts, 'icons.properties')
+        if (!iconMap.exists()) iconMap.text = '''home=2302
+play=25B6
+shirt=2665
+chart=25A5
+settings=2699
+book=25A4
+logout=21AA
+clock=25F7
+signal=25B2
+wifi=224B
+hat=2302
+keyboard=2328
+chevron-down=2304
+eye=25C9
+globe=25CE
+info=2139
+library=25A4
+modules=25A6
+palette=25D0
+puzzle=25C7
+sliders=2637
+visuals=25C9
+exit=21AA
+'''
+        def logoFile = new File(textures, 'logo.png')
+        if (!logoFile.exists()) {
+            def img = new java.awt.image.BufferedImage(156, 128, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+            def g = img.createGraphics()
+            g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+            g.setColor(new java.awt.Color(226, 242, 255, 255))
+            g.fillRoundRect(8, 8, 112, 112, 34, 34)
+            g.setColor(new java.awt.Color(26, 43, 66, 255))
+            g.setFont(new java.awt.Font('SansSerif', java.awt.Font.BOLD, 86))
+            g.drawString('P', 31, 98)
+            g.dispose()
+            javax.imageio.ImageIO.write(img, 'png', logoFile)
+        }
+    }
+}
+processResources.dependsOn tasks.named('generatePerlyAssets')
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') {
+        expand 'version': project.version
+    }
+}

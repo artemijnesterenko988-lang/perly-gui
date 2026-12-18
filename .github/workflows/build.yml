@@ -5,6 +5,11 @@ on:
   push:
     paths:
       - "perly-gui-fixed.zip"
+      - "build.gradle"
+      - "settings.gradle"
+      - "gradle.properties"
+      - "patches/**"
+      - "scripts/**"
       - ".github/workflows/build.yml"
 
 permissions:
@@ -23,23 +28,39 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Extract mod source
+      - name: Extract full source project
         shell: bash
         run: |
+          set -euo pipefail
           mkdir -p source
-          unzip -q perly-gui-fixed.zip -d source
-          BUILD_FILE="$(find source -type f -name build.gradle -print -quit)"
-          if [ -z "$BUILD_FILE" ]; then
-            BUILD_FILE="$(find source -type f -name build.gradle.kts -print -quit)"
-          fi
-          if [ -z "$BUILD_FILE" ]; then
-            echo "Could not find build.gradle or build.gradle.kts in the ZIP archive."
+          unzip -oq perly-gui-fixed.zip -d source
+          PROJECT_DIR="$(find source -type f \( -name build.gradle -o -name build.gradle.kts \) -print -quit | xargs -r dirname)"
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "No Gradle project found inside perly-gui-fixed.zip"
             find source -maxdepth 5 -type f | head -100
             exit 1
           fi
-          PROJECT_DIR="$(dirname "$BUILD_FILE")"
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Found Gradle project at: $PROJECT_DIR"
+          echo "Found source project: $PROJECT_DIR"
+          if [ -d "$PROJECT_DIR/src/main/java" ]; then
+            cp -a "$PROJECT_DIR/src/main/java/." src/main/java/
+          else
+            echo "Project has no src/main/java directory"
+            exit 1
+          fi
+          if [ -d "$PROJECT_DIR/src/main/resources" ]; then
+            cp -a "$PROJECT_DIR/src/main/resources/." src/main/resources/
+          fi
+          python3 scripts/patch_sources.py
+          curl -fsSL "https://maven.fabricmc.net/net/fabricmc/yarn/1.21.4+build.8/yarn-1.21.4+build.8-v2.jar" -o yarn-mappings.jar
+          unzip -p yarn-mappings.jar mappings/mappings.tiny > mappings.tiny
+          python3 scripts/remap_sources.py mappings.tiny
+          echo "Full source project extracted, patched and remapped to Yarn names."
+
+      - name: Verify source patch
+        run: |
+          grep -q 'instanceof TitleScreen' src/main/java/cc/perly/gui/PerlyGuiClient.java
+          grep -q 'Mobile-safe glass backdrop' src/main/java/cc/perly/gui/render/Nvg.java
+          test -f src/main/resources/fabric.mod.json
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -47,21 +68,92 @@ jobs:
           gradle-version: "8.11.1"
 
       - name: Build mod
+        run: gradle --no-daemon clean build --stacktrace
+
+      - name: Set up Android SDK and install NDK
         shell: bash
         run: |
-          cd "$PROJECT_DIR"
-          if [ -f ./gradlew ]; then
-            chmod +x ./gradlew
-            ./gradlew --no-daemon clean build
-          else
-            gradle --no-daemon clean build
+          set -euo pipefail
+          SDK="/usr/local/lib/android/sdk"
+          SDKMANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager | sort | tail -n1)"
+          test -x "$SDKMANAGER"
+          export ANDROID_HOME="$SDK"
+          export ANDROID_SDK_ROOT="$SDK"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" --install "ndk;27.2.12479018"
+
+      - name: Set up Java 8 for Android native build
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "8"
+
+      - name: Build Android bionic NanoVG native (16 KB pages)
+        run: bash scripts/build_android_nanovg.sh
+
+      - name: Package Android bionic ARM64 NanoVG native
+        shell: bash
+        run: |
+          set -euo pipefail
+          NATIVE="$GITHUB_WORKSPACE/android-nanovg-arm64.so"
+          test -s "$NATIVE"
+          readelf -h "$NATIVE" | grep -q 'AArch64'
+          if readelf -d "$NATIVE" | grep -Eq 'libc\.so\.6|ld-linux-aarch64|libpthread\.so'; then
+            echo "Android NanoVG native unexpectedly links against glibc"
+            exit 1
           fi
+          python3 - "$NATIVE" <<'PY'
+          import struct
+          import sys
+          from pathlib import Path
+          b = Path(sys.argv[1]).read_bytes()
+          phoff = struct.unpack_from("<Q", b, 32)[0]
+          phentsize, phnum = struct.unpack_from("<HH", b, 54)
+          alignments = []
+          for i in range(phnum):
+              off = phoff + i * phentsize
+              if struct.unpack_from("<I", b, off)[0] == 1:
+                  alignments.append(struct.unpack_from("<Q", b, off + 48)[0])
+          if not alignments or min(alignments) < 16384:
+              raise SystemExit(f"Android ELF is not 16 KB page aligned: {alignments}")
+          PY
+
+          JAR="$(realpath "$(find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*sources*' | head -n1)")"
+          WORK="$(mktemp -d)"
+          NESTED="META-INF/jars/lwjgl-nanovg-3.3.3-natives-linux-arm64.jar"
+          mkdir -p "$WORK/outer" "$WORK/native"
+          unzip -oq "$JAR" "$NESTED" -d "$WORK/outer"
+          unzip -oq "$WORK/outer/$NESTED" -d "$WORK/native"
+          install -D "$NATIVE" "$WORK/native/linux/arm64/org/lwjgl/nanovg/liblwjgl_nanovg.so"
+          (cd "$WORK/native" && zip -q -r "$WORK/android-natives.jar" .)
+          install -m 644 "$WORK/android-natives.jar" "$WORK/outer/$NESTED"
+          (cd "$WORK/outer" && zip -q -u "$JAR" "$NESTED")
+          echo "Packaged 16 KB page-aligned Android bionic NanoVG native."
+
+      - name: Verify output JAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          JAR="$(find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*sources*' | head -n1)"
+          test -n "$JAR"
+          unzip -t "$JAR"
+          unzip -p "$JAR" fabric.mod.json | grep -q '"version": "1.0.1"'
+          unzip -l "$JAR" | grep -q 'assets/perly/fonts/Inter-Regular.ttf'
+          unzip -l "$JAR" | grep -q 'natives-linux-arm64'
+          unzip -p "$JAR" META-INF/jars/lwjgl-nanovg-3.3.3-natives-linux-arm64.jar > /tmp/verify-android-natives.jar
+          unzip -p /tmp/verify-android-natives.jar linux/arm64/org/lwjgl/nanovg/liblwjgl_nanovg.so > /tmp/verify-android-nanovg.so
+          readelf -h /tmp/verify-android-nanovg.so | grep -q 'AArch64'
+          ! readelf -d /tmp/verify-android-nanovg.so | grep -Eq 'libc\.so\.6|ld-linux-aarch64|libpthread\.so'
+          echo "Built: $JAR"
 
       - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
-          name: perly-gui-jar
-          path: |
-            ${{ env.PROJECT_DIR }}/build/libs/*.jar
+          name: perly-gui-1.0.1
+          path: build/libs/*.jar
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
