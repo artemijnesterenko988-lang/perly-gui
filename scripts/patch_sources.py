@@ -101,4 +101,16 @@ if m:
     s = s[:m.start()] + replacement + s[m.end():]
 elif "Custom screens disabled after renderer failure" not in s:
     raise SystemExit("Could not locate NanoVG.begin call in PerlyScreen")
+if "Custom screen render failed; closing safely" not in s:
+    old_finally = "        } finally { Nvg.end(); }"
+    new_finally = """        } catch (Throwable error) {
+            cc.perly.gui.PerlyGuiClient.disableCustomUi();
+            System.err.println("[Perly GUI] Custom screen render failed; closing safely: " + error);
+            if (mc.field_1724 != null) mc.method_1507(null);
+            else mc.method_1507(new net.minecraft.class_442());
+        } finally { Nvg.end(); }"""
+    if old_finally in s:
+        s = s.replace(old_finally, new_finally, 1)
+    else:
+        raise SystemExit("Could not locate PerlyScreen render cleanup block")
 screen.write_text(s, encoding="utf-8")
