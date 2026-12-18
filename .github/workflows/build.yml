@@ -68,7 +68,7 @@ jobs:
           gradle-version: "8.11.1"
 
       - name: Build mod
-        run: gradle --no-daemon clean build
+        run: gradle --no-daemon clean build --stacktrace
 
       - name: Verify output JAR
         shell: bash
