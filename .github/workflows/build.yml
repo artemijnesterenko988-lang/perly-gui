@@ -28,14 +28,18 @@ jobs:
         run: |
           mkdir -p source
           unzip -q perly-gui-fixed.zip -d source
-          BUILD_FILE="$(find source -type f \\( -name build.gradle -o -name build.gradle.kts \\) -print -quit)"
+          BUILD_FILE="$(find source -type f -name build.gradle -print -quit)"
+          if [ -z "$BUILD_FILE" ]; then
+            BUILD_FILE="$(find source -type f -name build.gradle.kts -print -quit)"
+          fi
           if [ -z "$BUILD_FILE" ]; then
             echo "Could not find build.gradle or build.gradle.kts in the ZIP archive."
-            find source -maxdepth 4 -type f | head -100
+            find source -maxdepth 5 -type f | head -100
             exit 1
           fi
-          echo "PROJECT_DIR=$(dirname "$BUILD_FILE")" >> "$GITHUB_ENV"
-          echo "Found Gradle project at: $(dirname "$BUILD_FILE")"
+          PROJECT_DIR="$(dirname "$BUILD_FILE")"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Found Gradle project at: $PROJECT_DIR"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
