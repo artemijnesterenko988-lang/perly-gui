@@ -49,40 +49,56 @@ if count != 1:
     raise SystemExit("Could not locate NanoVG backdrop sizing block")
 nvg.write_text(s, encoding="utf-8")
 
-def make_renderer_failure_safe(path: Path, label: str, menu_fallback: bool):
-    s = path.read_text(encoding="utf-8")
-    if "private static boolean disabled;" not in s and not menu_fallback:
-        # Add a persistent guard near the class body.
-        pos = s.find("{", s.find("public final class"))
-        s = s[:pos + 1] + "\n    private static boolean disabled;\n" + s[pos + 1:]
-    if not menu_fallback and "if (disabled) return;" not in s:
-        m = re.search(r"(?m)^(\s*)private static void render\([^\n]*\)\s*\{", s)
-        if m:
-            at = m.end()
-            s = s[:at] + "\n        if (disabled) return;" + s[at:]
-    pattern = re.compile(r"(?m)^(\s*)Nvg\.begin\(([^;]+)\);\s*\n\s*try\s*\{")
+# Wrap the whole HUD callback: any renderer/native failure disables only the HUD,
+# never the connection/world tick.
+hud = root / "cc/perly/gui/screen/PerlyHud.java"
+s = hud.read_text(encoding="utf-8")
+if "private static boolean disabled;" not in s:
+    pos = s.find("{", s.find("public final class"))
+    if pos < 0: raise SystemExit("Could not find PerlyHud class declaration")
+    s = s[:pos + 1] + "\n    private static boolean disabled;\n" + s[pos + 1:]
+old = "HudRenderCallback.EVENT.register(PerlyHud::render);"
+new = """HudRenderCallback.EVENT.register((ctx, tick) -> {
+            if (disabled) return;
+            try {
+                PerlyHud.render(ctx, tick);
+            } catch (Throwable error) {
+                disabled = true;
+                System.err.println("[Perly GUI] HUD disabled after renderer failure: " + error);
+            }
+        });"""
+if old in s:
+    s = s.replace(old, new, 1)
+elif "HUD disabled after renderer failure" not in s:
+    # Alternative source variants: guard the begin call directly.
+    pattern = re.compile(r"(?m)^(\s*)Nvg\.begin\(([^;]+)\);")
     m = pattern.search(s)
-    if m:
-        indent, args = m.group(1), m.group(2)
-        if menu_fallback:
-            replacement = (
-                f"{indent}try {{\n{indent}    Nvg.begin({args});\n{indent}}} catch (Throwable error) {{\n"
-                f"{indent}    cc.perly.gui.PerlyGuiClient.disableCustomUi();\n"
-                f"{indent}    System.err.println(\"[Perly GUI] Custom screens disabled; renderer initialization failed: \" + error);\n"
-                f"{indent}    field_22787.method_1507(new net.minecraft.class_442());\n"
-                f"{indent}    return;\n{indent}}}\n{indent}try {{"
-            )
-        else:
-            replacement = (
-                f"{indent}try {{\n{indent}    Nvg.begin({args});\n{indent}}} catch (Throwable error) {{\n"
-                f"{indent}    disabled = true;\n"
-                f"{indent}    System.err.println(\"[Perly GUI] {label} renderer disabled after initialization failure: \" + error);\n"
-                f"{indent}    return;\n{indent}}}\n{indent}try {{"
-            )
-        s = s[:m.start()] + replacement + s[m.end():]
-    elif f"{label} renderer disabled after initialization failure" not in s and menu_fallback and "Custom screens disabled; renderer initialization failed" not in s:
-        raise SystemExit(f"Could not locate NanoVG.begin call in {path}")
-    path.write_text(s, encoding="utf-8")
+    if not m: raise SystemExit("Could not locate HUD render callback or NanoVG.begin")
+    indent, args = m.group(1), m.group(2)
+    replacement = (
+        f"{indent}try {{ Nvg.begin({args}); }} catch (Throwable error) {{\n"
+        f"{indent}    disabled = true;\n"
+        f"{indent}    System.err.println(\"[Perly GUI] HUD disabled after renderer failure: \" + error);\n"
+        f"{indent}    return;\n{indent}}}"
+    )
+    s = s[:m.start()] + replacement + s[m.end():]
+hud.write_text(s, encoding="utf-8")
 
-make_renderer_failure_safe(root / "cc/perly/gui/screen/PerlyHud.java", "HUD", False)
-make_renderer_failure_safe(root / "cc/perly/gui/screen/PerlyScreen.java", "screen", True)
+# A screen renderer failure returns to vanilla title screen rather than crashing.
+screen = root / "cc/perly/gui/screen/PerlyScreen.java"
+s = screen.read_text(encoding="utf-8")
+pattern = re.compile(r"(?m)^(\s*)Nvg\.begin\(([^;]+)\);")
+m = pattern.search(s)
+if m:
+    indent, args = m.group(1), m.group(2)
+    replacement = (
+        f"{indent}try {{ Nvg.begin({args}); }} catch (Throwable error) {{\n"
+        f"{indent}    cc.perly.gui.PerlyGuiClient.disableCustomUi();\n"
+        f"{indent}    System.err.println(\"[Perly GUI] Custom screens disabled after renderer failure: \" + error);\n"
+        f"{indent}    field_22787.method_1507(new net.minecraft.class_442());\n"
+        f"{indent}    return;\n{indent}}}"
+    )
+    s = s[:m.start()] + replacement + s[m.end():]
+elif "Custom screens disabled after renderer failure" not in s:
+    raise SystemExit("Could not locate NanoVG.begin call in PerlyScreen")
+screen.write_text(s, encoding="utf-8")
