@@ -51,11 +51,14 @@ jobs:
             cp -a "$PROJECT_DIR/src/main/resources/." src/main/resources/
           fi
           python3 scripts/patch_sources.py
-          echo "Full source project extracted and patched."
+          curl -fsSL "https://maven.fabricmc.net/net/fabricmc/yarn/1.21.4+build.8/yarn-1.21.4+build.8-v2.jar" -o yarn-mappings.jar
+          unzip -p yarn-mappings.jar mappings/mappings.tiny > mappings.tiny
+          python3 scripts/remap_sources.py mappings.tiny
+          echo "Full source project extracted, patched and remapped to Yarn names."
 
       - name: Verify source patch
         run: |
-          grep -q 'instanceof class_442' src/main/java/cc/perly/gui/PerlyGuiClient.java
+          grep -q 'instanceof TitleScreen' src/main/java/cc/perly/gui/PerlyGuiClient.java
           grep -q 'Mobile-safe glass backdrop' src/main/java/cc/perly/gui/render/Nvg.java
           test -f src/main/resources/fabric.mod.json
 
