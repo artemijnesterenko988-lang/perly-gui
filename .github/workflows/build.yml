@@ -83,7 +83,7 @@ jobs:
             exit 1
           fi
 
-          JAR="$(find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*sources*' | head -n1)"
+          JAR="$(realpath "$(find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*sources*' | head -n1)")"
           WORK="$(mktemp -d)"
           NESTED="META-INF/jars/lwjgl-nanovg-3.3.3-natives-linux-arm64.jar"
           mkdir -p "$WORK/outer" "$WORK/native"
