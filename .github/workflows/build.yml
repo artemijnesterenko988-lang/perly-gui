@@ -76,13 +76,13 @@ jobs:
 
           source = source.replace(
               "import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;",
-              "import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;\\n"
-              "import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;\\n"
+              "import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;\n"
+              "import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;\n"
               "import cc.perly.gui.screen.MainMenuScreen;"
           )
           source = source.replace(
               "        PerlyHud.init();",
-              "        PerlyHud.init();\\n"
+              "        PerlyHud.init();\n"
               "        ClientLifecycleEvents.CLIENT_STARTED.register(client -> "
               "client.setScreen(new MainMenuScreen()));"
           )
