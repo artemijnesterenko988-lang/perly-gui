@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - "perly-gui-fixed.zip"
+      - "perly-gui-1.0.2-source*.zip"
       - ".github/workflows/build.yml"
 
 permissions:
@@ -27,7 +28,15 @@ jobs:
         shell: bash
         run: |
           mkdir -p source
-          unzip -q perly-gui-fixed.zip -d source
+          ARCHIVE="$(find . -maxdepth 1 -type f \\
+            \( -name 'perly-gui-1.0.2-source*.zip' -o -name 'perly-gui-fixed.zip' \) \\
+            -print | sort | head -n 1)"
+          if [ -z "$ARCHIVE" ]; then
+            echo "Could not find a Perly GUI source ZIP archive."
+            exit 1
+          fi
+          echo "Using source archive: $ARCHIVE"
+          unzip -q "$ARCHIVE" -d source
           BUILD_FILE="$(find source -type f -name build.gradle -print -quit)"
           if [ -z "$BUILD_FILE" ]; then
             BUILD_FILE="$(find source -type f -name build.gradle.kts -print -quit)"
