@@ -69,20 +69,22 @@ jobs:
           path = Path(sys.argv[1])
           source = path.read_text()
           if "ClientLifecycleEvents.CLIENT_STARTED" in source:
-              print("Initial Perly menu registration is already present.")
+              source = source.replace("client.method_1507(new MainMenuScreen())", "client.setScreen(new MainMenuScreen())")
+              path.write_text(source)
+              print("Updated existing Perly menu registration to the mapped setScreen API.")
               raise SystemExit(0)
 
           source = source.replace(
               "import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;",
-              "import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;\n"
-              "import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;\n"
+              "import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;\\n"
+              "import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;\\n"
               "import cc.perly.gui.screen.MainMenuScreen;"
           )
           source = source.replace(
               "        PerlyHud.init();",
-              "        PerlyHud.init();\n"
+              "        PerlyHud.init();\\n"
               "        ClientLifecycleEvents.CLIENT_STARTED.register(client -> "
-              "client.method_1507(new MainMenuScreen()));"
+              "client.setScreen(new MainMenuScreen()));"
           )
           if "ClientLifecycleEvents.CLIENT_STARTED" not in source:
               raise SystemExit("Failed to patch PerlyGuiClient.java")
